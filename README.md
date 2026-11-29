@@ -143,8 +143,8 @@ La aplicación ha sido empaquetada y firmada digitalmente para su distribución 
   ```
 
 ### 🖼️ Evidencia del APK Firmado y Llave .jks
-<!-- PLACEHOLDER: Guarda tu captura de pantalla de la terminal con apksigner y la carpeta keystore/ con el nombre 'apk_firmado_evidencia.png' dentro de docs/evidencias/ -->
-![Evidencia de APK Firmado y Archivo JKS](docs/evidencias/apk_firmado_evidencia.png)
+![Evidencia de APK Firmado y Archivo JKS](docs/evidencias/apk_firmado_evidencia.png)\
+![Evidencia de APK Firmado y Archivo JKS](docs/evidencias/apk_firmado_evidencia2.png)
 
 ---
 
