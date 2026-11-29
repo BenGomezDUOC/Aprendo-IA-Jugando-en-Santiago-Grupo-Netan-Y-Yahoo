@@ -128,3 +128,21 @@ dependencies {
     // Generación de códigos QR
     implementation("com.google.zxing:core:3.5.3")
 }
+
+tasks.withType<Test>().configureEach {
+    jvmArgs("-Dfile.encoding=UTF-8")
+    testLogging {
+        events("passed", "skipped", "failed")
+        showStandardStreams = false
+    }
+    addTestListener(object : TestListener {
+        override fun beforeSuite(suite: TestDescriptor) {}
+        override fun beforeTest(testDescriptor: TestDescriptor) {}
+        override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {}
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+            if (suite.parent == null) {
+                println("Resultados de pruebas (${suite.name}): ${result.testCount} ejecutadas, ${result.successfulTestCount} pasadas, ${result.failedTestCount} fallidas, ${result.skippedTestCount} omitidas")
+            }
+        }
+    })
+}
