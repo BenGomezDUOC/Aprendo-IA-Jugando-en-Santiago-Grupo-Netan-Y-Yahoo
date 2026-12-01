@@ -1,9 +1,12 @@
 
-import java.util.Properties
+import java.io.File
 import java.io.FileInputStream
+import java.util.Properties
+import java.util.concurrent.TimeUnit
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
@@ -11,14 +14,12 @@ plugins {
 android {
     namespace = "cl.triskeledu.aprendogame"
 
-    compileSdk {
-        version = release(37)
-    }
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "cl.triskeledu.aprendogame"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
@@ -60,6 +61,12 @@ android {
 
     buildFeatures {
         compose = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
     }
 }
 
@@ -145,4 +152,54 @@ tasks.withType<Test>().configureEach {
             }
         }
     })
+}
+
+abstract class SetupAdbReverseTask : DefaultTask() {
+    @get:Input
+    @get:Optional
+    abstract val adbExecutablePath: Property<String>
+
+    @TaskAction
+    fun setupReverse() {
+        val adbPath = adbExecutablePath.orNull ?: return
+        val adbFile = File(adbPath)
+        if (!adbFile.isFile) return
+
+        runCatching {
+            val devicesProc = ProcessBuilder(adbFile.absolutePath, "devices")
+                .redirectErrorStream(true)
+                .start()
+            if (!devicesProc.waitFor(5, TimeUnit.SECONDS)) {
+                devicesProc.destroyForcibly()
+                return
+            }
+            val output = devicesProc.inputStream.bufferedReader().readText()
+            val serials = output.lineSequence()
+                .drop(1)
+                .map { it.trim().split(Regex("\\s+")) }
+                .filter { it.size >= 2 && it[1] == "device" }
+                .map { it[0] }
+                .toList()
+
+            for (serial in serials) {
+                val revProc = ProcessBuilder(
+                    adbFile.absolutePath, "-s", serial, "reverse", "tcp:8080", "tcp:8080"
+                ).redirectErrorStream(true).start()
+                if (!revProc.waitFor(5, TimeUnit.SECONDS)) {
+                    revProc.destroyForcibly()
+                }
+            }
+        }
+    }
+}
+
+val setupAdbReverse = tasks.register<SetupAdbReverseTask>("setupAdbReverse") {
+    group = "install"
+    description = "Configura adb reverse tcp:8080 tcp:8080 automáticamente en dispositivos conectados."
+    adbExecutablePath.set(androidComponents.sdkComponents.adb.map { it.asFile.absolutePath })
+    outputs.upToDateWhen { false }
+}
+
+tasks.matching { it.name == "preBuild" || it.name.startsWith("install") }.configureEach {
+    dependsOn(setupAdbReverse)
 }
