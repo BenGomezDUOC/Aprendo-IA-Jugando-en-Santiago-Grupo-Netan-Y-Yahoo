@@ -15,6 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +29,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -81,28 +85,107 @@ fun GestionPuntosScreen(
     val ocupado = estado.ocupado
 
     var puntoPendienteEliminar by remember { mutableStateOf<cl.triskeledu.aprendogame.model.PuntoInteres?>(null) }
+    var contrasenaConfirmacion by remember { mutableStateOf("") }
+    var mostrarContrasenaConfirmacion by remember { mutableStateOf(false) }
+    var errorConfirmacionEliminar by remember { mutableStateOf<String?>(null) }
 
 
     val radioMetros = estado.radioMetros
 
     puntoPendienteEliminar?.let { punto ->
         AlertDialog(
-            onDismissRequest = { if (!ocupado) puntoPendienteEliminar = null },
-            title = { Text("Eliminar punto turístico") },
-            text = { Text("¿Eliminar '${punto.nombre}' de MySQL? Esta acción no se puede deshacer. Los puntos con cápsulas o contenidos asociados están protegidos.") },
+            onDismissRequest = {
+                if (!ocupado) {
+                    puntoPendienteEliminar = null
+                    contrasenaConfirmacion = ""
+                    mostrarContrasenaConfirmacion = false
+                    errorConfirmacionEliminar = null
+                }
+            },
+            title = { Text("Confirmar eliminación") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "¿Estás seguro de eliminar '${punto.nombre}' de MySQL? " +
+                            "Si tiene cápsulas asociadas, también se eliminarán (y sus contenidos quedarán desvinculados). " +
+                            "Esta acción no se puede deshacer."
+                    )
+                    OutlinedTextField(
+                        value = contrasenaConfirmacion,
+                        onValueChange = {
+                            contrasenaConfirmacion = it
+                            errorConfirmacionEliminar = null
+                        },
+                        label = { Text("Contraseña del administrador") },
+                        singleLine = true,
+                        enabled = !ocupado,
+                        isError = errorConfirmacionEliminar != null,
+                        visualTransformation = if (mostrarContrasenaConfirmacion) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    mostrarContrasenaConfirmacion = !mostrarContrasenaConfirmacion
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (mostrarContrasenaConfirmacion) {
+                                        Icons.Default.VisibilityOff
+                                    } else {
+                                        Icons.Default.Visibility
+                                    },
+                                    contentDescription = if (mostrarContrasenaConfirmacion) {
+                                        "Ocultar contraseña"
+                                    } else {
+                                        "Mostrar contraseña"
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    errorConfirmacionEliminar?.let { msgError ->
+                        Text(
+                            text = msgError,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
-                    enabled = !ocupado,
+                    enabled = !ocupado && contrasenaConfirmacion.isNotBlank(),
                     onClick = {
-                        puntoPendienteEliminar = null
-                        gestionViewModel.eliminarPunto(punto)
+                        gestionViewModel.eliminarPunto(
+                            punto = punto,
+                            contrasenaAdmin = contrasenaConfirmacion
+                        ) { exito, errorMsg ->
+                            if (exito) {
+                                puntoPendienteEliminar = null
+                                contrasenaConfirmacion = ""
+                                mostrarContrasenaConfirmacion = false
+                                errorConfirmacionEliminar = null
+                            } else {
+                                errorConfirmacionEliminar = errorMsg
+                            }
+                        }
                     }
                 ) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(
                     enabled = !ocupado,
-                    onClick = { puntoPendienteEliminar = null }
+                    onClick = {
+                        puntoPendienteEliminar = null
+                        contrasenaConfirmacion = ""
+                        mostrarContrasenaConfirmacion = false
+                        errorConfirmacionEliminar = null
+                    }
                 ) { Text("Cancelar") }
             }
         )

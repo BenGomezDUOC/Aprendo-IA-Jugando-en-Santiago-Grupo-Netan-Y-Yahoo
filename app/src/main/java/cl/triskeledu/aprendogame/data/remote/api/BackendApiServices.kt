@@ -126,7 +126,8 @@ interface LocalizacionesApiService {
     @DELETE("api/localizaciones/puntos-interes/{id}")
     suspend fun eliminarPunto(
         @Header("Authorization") authorization: String,
-        @Path("id") id: Long
+        @Path("id") id: Long,
+        @Query("forzar") forzar: Boolean = false
     ): Response<Void>
 
 

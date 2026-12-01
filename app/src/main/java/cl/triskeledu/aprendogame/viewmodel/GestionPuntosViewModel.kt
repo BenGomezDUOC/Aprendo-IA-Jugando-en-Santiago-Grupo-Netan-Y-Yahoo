@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import cl.triskeledu.aprendogame.data.local.AppDatabase
 import cl.triskeledu.aprendogame.data.local.SessionManager
 import cl.triskeledu.aprendogame.data.remote.RetrofitClient
+import cl.triskeledu.aprendogame.data.remote.dto.LoginBackendRequestDto
 import cl.triskeledu.aprendogame.data.remote.dto.PuntoInteresBackendDto
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -201,17 +202,43 @@ class GestionPuntosViewModel(
         }
     }
 
-    /** Elimina exclusivamente el punto indicado, una vez confirmado por el usuario.
-     * Spring Boot impide borrar puntos que tengan contenidos o cápsulas asociados.
-     */
-    fun eliminarPunto(punto: PuntoInteres) {
+    /** Elimina el punto indicado (junto con sus cápsulas asociadas) previa verificación de contraseña del administrador. */
+    fun eliminarPunto(
+        punto: PuntoInteres,
+        contrasenaAdmin: String,
+        onResultado: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
         if (_estado.value.ocupado) return
+        if (contrasenaAdmin.isBlank()) {
+            onResultado(false, "Ingresa tu contraseña de administrador para confirmar.")
+            return
+        }
         _estado.update { it.copy(guardando = true, mensaje = "", mensajeError = false) }
         viewModelScope.launch {
             try {
                 val auth = sesion.obtenerAuthorizationHeader()
                     ?: error("Inicia sesión como Administrador para eliminar puntos en MySQL.")
+                val adminId = sesion.obtenerUsuarioBackendId()
+                    ?: error("No se encontró la sesión del Administrador en el servidor.")
                 val idRemoto = withContext(Dispatchers.IO) {
+                    val usuarioResp = RetrofitClient.clientesApi.obtenerPorId(auth, adminId)
+                    if (!usuarioResp.isSuccessful) {
+                        error("No se pudo verificar el administrador (HTTP ${usuarioResp.code()}).")
+                    }
+                    val correoAdmin = usuarioResp.body()?.correo?.trim().orEmpty()
+                    if (correoAdmin.isBlank()) {
+                        error("No se pudo obtener el correo del administrador.")
+                    }
+                    val loginResp = RetrofitClient.clientesApi.login(
+                        LoginBackendRequestDto(
+                            correo = correoAdmin,
+                            contrasena = contrasenaAdmin
+                        )
+                    )
+                    if (!loginResp.isSuccessful) {
+                        throw IllegalArgumentException("Contraseña de administrador incorrecta.")
+                    }
+
                     val api = RetrofitClient.localizacionesApi
                     val consulta = api.obtenerPuntos(auth)
                     if (!consulta.isSuccessful) error("No se pudo consultar MySQL (HTTP ${consulta.code()}).")
@@ -225,7 +252,7 @@ class GestionPuntosViewModel(
                         error("No se identificó de manera única el punto en MySQL. No se eliminó nada.")
                     }
                     val id = matches.single().id
-                    val respuesta = api.eliminarPunto(auth, id)
+                    val respuesta = api.eliminarPunto(auth, id, forzar = true)
                     if (!respuesta.isSuccessful) {
                         when (respuesta.code()) {
                             409 -> error("No puedes eliminar este punto porque tiene contenidos o cápsulas asociados.")
@@ -248,15 +275,21 @@ class GestionPuntosViewModel(
                 _estado.update { actual ->
                     if (actual.puntoEnEdicion?.id == punto.id) GestionPuntosUiState(
                         guardando = true,
-                        mensaje = "Punto eliminado de MySQL correctamente."
-                    ) else actual.copy(mensaje = "Punto eliminado de MySQL correctamente.", mensajeError = false)
+                        mensaje = "Punto y cápsulas asociadas eliminados de MySQL correctamente."
+                    ) else actual.copy(
+                        mensaje = "Punto y cápsulas asociadas eliminados de MySQL correctamente.",
+                        mensajeError = false
+                    )
                 }
+                onResultado(true, null)
                 sincronizarPuntos()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("PUNTOS_MYSQL", "Fallo al eliminar punto", e)
-                informar(e.message ?: "No se pudo eliminar el punto turístico.", true)
+                val msg = e.message ?: "No se pudo eliminar el punto turístico."
+                informar(msg, true)
+                onResultado(false, msg)
             } finally {
                 _estado.update { it.copy(guardando = false) }
             }
